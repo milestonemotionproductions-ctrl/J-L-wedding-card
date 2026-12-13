@@ -125,6 +125,15 @@ body.locked main{overflow:hidden}
 #wall{position:fixed;inset:-4%;z-index:0;background:center/cover;filter:blur(2px) brightness(.85) saturate(1.1);animation:drift 40s ease-in-out infinite alternate}
 @keyframes drift{to{transform:scale(1.07) translate(-1%,1%)}}
 #stage{z-index:1;box-shadow:0 0 50px #000a}
+main{overflow:hidden!important;perspective:1800px;position:relative;touch-action:pan-y}
+.leaf{position:absolute;inset:0;transform-origin:0 50%;transform-style:preserve-3d;transition:transform 1.5s cubic-bezier(.55,.05,.25,1)}
+.leaf .page{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.leaf .back{position:absolute;inset:0;transform:rotateY(180deg);backface-visibility:hidden;-webkit-backface-visibility:hidden;background:linear-gradient(90deg,#2d1250,#5b2c96 60%,#3a1866)}
+.leaf.flipped{transform:rotateY(-180deg)}
+#down,#up{position:absolute;z-index:2;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:44px;height:44px;border-radius:50%;border:1px solid #f3c93f;background:#3a1866cc;color:#ffd84d;cursor:pointer;display:none;place-items:center;visibility:hidden}
+#down{right:14px;animation:hopx 1.6s ease-in-out infinite}#up{left:14px;animation:hopxl 1.6s ease-in-out infinite}
+#down svg{transform:rotate(-90deg)}#up svg{transform:rotate(90deg)}
+@keyframes hopx{50%{transform:translateX(5px)}}@keyframes hopxl{50%{transform:translateX(-5px)}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}
 </style></head><body class="locked">
 <div id="stage">
@@ -161,20 +170,29 @@ song.play().catch(()=>mu.classList.add('off'));
 song.onplay=()=>mu.classList.remove('off');song.onpause=()=>mu.classList.add('off');
 mu.onclick=e=>{e.stopPropagation();if(backup){const go=ctx.state!=='running';go?ctx.resume():ctx.suspend();mu.classList.toggle('off',!go)}else if(song.paused)startMusic();else song.pause()};
 /* open the envelope, then scroll on its own, forever */
-$('seal').onclick=()=>{$('cover').classList.add('open');document.body.classList.remove('locked');down.style.display='grid';startMusic();setTimeout(run,2600)};
-let hold=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-['pointerdown','touchstart','wheel','keydown'].forEach(e=>main.addEventListener(e,()=>hold=Date.now()+12000,{passive:true}));
+$('seal').onclick=()=>{$('cover').classList.add('open');document.body.classList.remove('locked');down.style.display='grid';up.style.display='grid';startMusic();setTimeout(()=>{pgs[0].classList.add('on');since=Date.now();ui()},1200);setTimeout(run,1300)};
+live.disconnect();
+const pgs=[...main.querySelectorAll('.page')],N=pgs.length;
+const leaves=pgs.map((p,i)=>{const l=document.createElement('div');l.className='leaf';l.style.zIndex=N-i;const bk=document.createElement('div');bk.className='back';p.replaceWith(l);l.append(p,bk);return l});
+let cur=0,busy=false,hold=0,since=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const up=document.createElement('button');up.id='up';up.setAttribute('aria-label','Previous page');up.innerHTML=down.innerHTML;down.after(up);
+down.setAttribute('aria-label','Next page');
+function ui(){down.style.visibility=cur===N-1?'hidden':'visible';up.style.visibility=cur===0?'hidden':'visible'}
+function turn(d){const n=cur+d;if(n<0||n>=N||busy)return;busy=true;
+ if(d>0)leaves[cur].classList.add('flipped');else leaves[n].classList.remove('flipped');
+ cur=n;since=Date.now();ui();
+ setTimeout(()=>pgs[n].classList.add('on'),d>0?500:900);
+ setTimeout(()=>{pgs.forEach((q,i)=>i!==cur&&q.classList.remove('on'));busy=false},1700)}
+down.onclick=()=>{hold=Date.now()+12000;turn(1)};up.onclick=()=>{hold=Date.now()+12000;turn(-1)};
+let sx=0,sy=0;
+main.addEventListener('pointerdown',e=>{hold=Date.now()+12000;sx=e.clientX;sy=e.clientY});
+main.addEventListener('pointerup',e=>{const dx=e.clientX-sx,dy=e.clientY-sy;if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(dy))turn(dx<0?1:-1)});
+document.addEventListener('keydown',e=>{if(document.activeElement===$('nm'))return;if(e.key==='ArrowRight'||e.key==='ArrowDown')turn(1);if(e.key==='ArrowLeft'||e.key==='ArrowUp')turn(-1);hold=Date.now()+12000});
 $('nm').onfocus=()=>hold=Infinity;$('nm').onblur=()=>hold=Date.now()+12000;
-down.onclick=()=>{hold=Date.now()+12000;const n=[...main.children].filter(p=>p.classList.contains('page')).find(p=>p.offsetTop>main.scrollTop+20);n&&main.scrollTo({top:n.offsetTop,behavior:'smooth'})};
-function tween(to,ms){return new Promise(res=>{const from=main.scrollTop,t0=performance.now();(function step(t){if(Date.now()<hold)return res();const k=Math.min(1,(t-t0)/ms),e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;main.scrollTop=from+(to-from)*e;k<1?requestAnimationFrame(step):res()})(t0)})}
-async function run(){const ps=[...main.children].filter(p=>p.classList.contains('page'));
- for(;;){const i=Math.min(ps.length-1,Math.round(main.scrollTop/ps[0].offsetHeight));
-  if(i===ps.length-1)return; // reached the last page: stop
-  await sleep((+ps[i].dataset.dwell||10)*1000);while(Date.now()<hold)await sleep(400);
-  const j=Math.min(ps.length-1,Math.round(main.scrollTop/ps[0].offsetHeight));
-  if(j===ps.length-1)return;
-  await tween(ps[j+1].offsetTop,1800)}}
-main.onscroll=()=>{down.style.visibility=main.scrollTop+main.clientHeight>=main.scrollHeight-30?'hidden':'visible'};
+async function run(){for(;;){if(cur===N-1)return;
+  while(Date.now()-since<(+pgs[cur].dataset.dwell||10)*1000||Date.now()<hold)await sleep(300);
+  if(cur===N-1)return;turn(1);await sleep(1800)}}
+ui();
 /* petals */
 for(let i=0;i<22;i++){const p=document.createElement('span'),z=6+Math.random()*10;p.className='petal';p.style.cssText=`left:${Math.random()*100}%;width:${z}px;height:${z*.8}px;background:${['#f7a8d0','#fff0f6','#d98be8','#ffd6e8'][i%4]};animation-duration:${10+Math.random()*12}s;animation-delay:-${Math.random()*20}s`;$('stage').append(p)}
 const dbReady=window.claude?.use?Promise.all([claude.use('db'),claude.use('user')]).catch(()=>[]):Promise.resolve([]);
